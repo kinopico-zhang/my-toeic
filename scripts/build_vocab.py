@@ -141,24 +141,38 @@ def load_ecdict(ecdict_csv: str) -> dict[str, dict]:
     return index
 
 
-def _load_ev(ev_dir: Path) -> tuple[dict[str, dict], dict[str, dict]]:
-    """english-vocabulary → (词表 {wordid: 词条}, 例句 {wordid: 最优例句})。
+def _usable_example(text: str) -> bool:
+    """像样的例句: 够长、有空格、以句读结尾 (仓内 en-only 混着 "1." 碎片)。"""
+    t = text.strip()
+    return len(t) >= 20 and " " in t and t[-1] in ".?!’'\""
 
-    最优例句 = heat 最高的双语例句 (无 cn 的不算)。"""
+
+def _load_ev(ev_dir: Path) -> tuple[dict[str, dict], dict[str, dict],
+                dict[str, str]]:
+    """english-vocabulary → (词表, {wordid: 最优双语例句}, {wordid: 仅英文例句})。
+
+    最优例句 = heat 最高的双语例句 (无 cn 的不算); 仅英文例句是次选兜底
+    (cn 由人工译表 example_zh_extra.json 补)。"""
     voc = {str(v["wordid"]): v for v in json.loads(
         (ev_dir / "tb_vocabulary.json").read_text(encoding="utf-8"))}
     best: dict[str, dict] = {}
+    en_only: dict[str, str] = {}
     for e in json.loads((ev_dir / "tb_voc_examples.json").read_text(encoding="utf-8")):
         wid = str(e["wordid"])
-        if not e.get("cn") or not e.get("en"):
+        en = (e.get("en") or "").strip()
+        if not en:
             continue
+        cn = (e.get("cn") or "").strip()
         try:
             heat = int(e.get("heat") or 0)
         except (TypeError, ValueError):
             heat = 0
-        if wid not in best or heat > best[wid]["heat"]:
-            best[wid] = {"en": e["en"].strip(), "cn": e["cn"].strip(), "heat": heat}
-    return voc, best
+        if cn:
+            if wid not in best or heat > best[wid]["heat"]:
+                best[wid] = {"en": en, "cn": cn, "heat": heat}
+        elif wid not in en_only and _usable_example(en):
+            en_only[wid] = en
+    return voc, best, en_only
 
 
 def _ev_entry(spelling: str, phonetic: str, paraphrase: str,
@@ -182,9 +196,11 @@ def _ev_entry(spelling: str, phonetic: str, paraphrase: str,
 
 
 def _tier2_words(ev_dir: Path, ecdict: dict[str, dict], covered: set[str],
-                 book_id: int) -> list[dict]:
-    """english-vocabulary 一本书 → 去重词条列表, 按 COCA 词频升序。"""
-    voc, best = _load_ev(ev_dir)
+                 book_id: int, ev_voc: dict[str, dict], ev_best: dict[str, dict],
+                 ev_en_only: dict[str, str]) -> list[dict]:
+    """english-vocabulary 一本书 → 去重词条列表, 按 COCA 词频升序
+    (词表/例句表由 main 一次装载传入)。"""
+    voc, en_only = ev_voc, ev_en_only
     vb = json.loads((ev_dir / "tb_voc_book.json").read_text(encoding="utf-8"))
     out = []
     for link in vb:
@@ -198,8 +214,9 @@ def _tier2_words(ev_dir: Path, ecdict: dict[str, dict], covered: set[str],
         if not sid or sid in covered:
             continue
         covered.add(sid)
+        _w, wid = str(link["wordid"]), str(link["wordid"])
         out.append(_ev_entry(spelling, v["UKphonetic"], str(v["paraphrase"]),
-                             best.get(str(link["wordid"]))))
+                             ev_best.get(wid)))
     out.sort(key=lambda w: (ecdict.get(w["word"].lower(), {}).get("frq") or 99999,
                             w["word"].lower()))
     return out
@@ -265,8 +282,12 @@ def main() -> None:
     # ---- 第二三层: 通用高频 (四级书) / 进阶高频 (托福书), 50 词一组伪话题 ----
     tier_specs = ((1, "通用高频", "Core"), (5, "进阶高频", "TOEFL"))
     tier_counts = {}
+    ev_voc, ev_best, ev_en_only = _load_ev(ev_dir)   # 130MB 只解析一次
+    wid_by_spelling = {str(v["spelling"]).strip().lower(): str(v["wordid"])
+                       for v in ev_voc.values()}
     for book_id, zh_name, en_name in tier_specs:
-        tier = _tier2_words(ev_dir, ecdict, covered, book_id)
+        tier = _tier2_words(ev_dir, ecdict, covered, book_id,
+                            ev_voc, ev_best, ev_en_only)
         tier_counts[zh_name] = len(tier)
         for i in range(0, len(tier), GROUP_SIZE):
             group = tier[i:i + GROUP_SIZE]
@@ -278,6 +299,34 @@ def main() -> None:
                 entry["topics"] = [tid]
                 words.append(entry)
                 seen[entry["id"]] = entry
+
+    # ---- 缺例句词的兜底合并: 仓内仅英文例句 → 网抓例句, cn 走人工译表 ----
+    scripts_dir = Path(__file__).resolve().parent
+    fetched = json.loads(
+        (scripts_dir / "extra_examples.json").read_text(encoding="utf-8")) \
+        if (scripts_dir / "extra_examples.json").exists() else {}
+    zh_extra = json.loads(
+        (scripts_dir / "example_zh_extra.json").read_text(encoding="utf-8")) \
+        if (scripts_dir / "example_zh_extra.json").exists() else {}
+    en_only_by_spelling = {spelling: ev_en_only[wid]
+                           for spelling, wid in wid_by_spelling.items()
+                           if wid in ev_en_only}
+    filled_repo = filled_web = 0
+    for entry in words:
+        if entry["example"]:
+            continue
+        spelling = entry["word"].lower()
+        if spelling in en_only_by_spelling:
+            entry["example"] = en_only_by_spelling[spelling]
+            filled_repo += 1
+        elif spelling in fetched:
+            entry["example"] = fetched[spelling]
+            filled_web += 1
+        if entry["example"] and not entry["example_zh"]:
+            entry["example_zh"] = zh_extra.get(spelling, "")
+    untranslated = [w["word"] for w in words if w["example"] and not w["example_zh"]]
+    print(f"  例句兜底: 仓内英文 {filled_repo} + 网抓 {filled_web}; "
+          f"未译中文 {len(untranslated)} 词")
 
     # ---- 第一层音频扁平化拷贝 (按行走: 首现行的话题目录优先) ----
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)

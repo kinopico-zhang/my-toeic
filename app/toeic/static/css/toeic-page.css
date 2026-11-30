@@ -169,6 +169,10 @@ button { font: inherit; color: inherit; background: none; border: none; cursor: 
 .tr-bar b { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
 
 /* ---- 话题详情 ---- */
+.wr-ex, .wr-ex-zh { grid-column: 1 / -1; }
+.wr-ex { font-size: 14px; line-height: 1.45; color: var(--ink-1); }
+.wr-ex .hl { color: var(--accent); font-weight: 700; }
+.wr-ex-zh { font-size: 12px; color: var(--ink-3); }
 .td-head { display: flex; align-items: center; gap: 6px; margin-bottom: 8px; }
 .td-back {
   width: 40px; height: 40px; border-radius: 50%;

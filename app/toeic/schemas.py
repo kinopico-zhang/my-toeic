@@ -76,7 +76,7 @@ class TopicOut(BaseModel):
 
 
 class WordOut(BaseModel):
-    """词库浏览的一行 (卡片字段 + 盒子状态)。"""
+    """词库浏览的一行 (卡片字段 + 盒子状态 + 例句)。"""
 
     id: str
     word: str
@@ -85,6 +85,8 @@ class WordOut(BaseModel):
     zh: str
     audio: str
     box: int = 0
+    example: str = ""
+    example_zh: str = ""
 
 
 class SettingsOut(BaseModel):

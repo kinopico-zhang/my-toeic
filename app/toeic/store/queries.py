@@ -158,7 +158,8 @@ def topic_words(db: Session, user_id: str, topic_id: str) -> list[WordOut]:
     return [WordOut(
         id=w["id"], word=w["word"], pos=w["pos"], phonetic=w["phonetic"],
         zh=w["zh"], audio=w["audio"],
-        box=rows[w["id"]].box if w["id"] in rows else 0)
+        box=rows[w["id"]].box if w["id"] in rows else 0,
+        example=w["example"], example_zh=w["example_zh"])
         for w in vocab.WORDS_BY_TOPIC[topic_id]]
 
 

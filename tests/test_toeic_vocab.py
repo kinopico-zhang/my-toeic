@@ -37,14 +37,14 @@ def test_counts_pinned():
 
 
 def test_word_fields_complete():
-    """每个词: 中文释义必有; 第一层例句翻译与音频必有, 音频文件在盘上。"""
+    """每个词: 中文释义与双语例句必有 (1.2.0 起全覆盖); 第一层音频在盘上。"""
     for w in vocab.WORDS:
         assert w["word"] and w["zh"], w["id"]
+        assert w["example"] and w["example_zh"], f"{w['id']} 缺双语例句"
         assert w["topics"] and len(w["topics"]) <= 2   # Barron's 个别词跨双话题
         for tid in w["topics"]:
             assert tid in vocab.TOPIC_BY_ID
         if w["audio"]:
-            assert w["example"] and w["example_zh"], w["id"]
             assert (STATIC / "audio" / w["audio"]).is_file(), w["id"]
 
 

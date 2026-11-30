@@ -94,6 +94,8 @@ def test_topics_and_words(auth):  # pylint: disable=redefined-outer-name
     assert r.status_code == 200
     words = r.json()
     assert len(words) == first["total"]
+    for key in ("example", "example_zh"):
+        assert key in words[0], f"词表缺字段 {key}"
     r = auth.get("/toeic/api/words", params={"topic": "no-such"})
     assert r.status_code == 404
 
@@ -113,7 +115,7 @@ def test_changelog_api(auth):  # pylint: disable=redefined-outer-name
     r = auth.get("/toeic/changelog/api/entries")
     assert r.status_code == 200
     entries = r.json()
-    assert entries[0]["version"] == "1.1.1"
+    assert entries[0]["version"] == "1.2.0"
     assert entries[0]["items"]
     versions = [e["version"] for e in entries]
     assert versions == sorted(versions, key=lambda v: tuple(map(int, v.split("."))),
