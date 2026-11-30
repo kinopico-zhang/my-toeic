@@ -113,10 +113,11 @@ def test_changelog_api(auth):  # pylint: disable=redefined-outer-name
     r = auth.get("/toeic/changelog/api/entries")
     assert r.status_code == 200
     entries = r.json()
-    assert entries[0]["version"] == "1.1.0"
+    assert entries[0]["version"] == "1.1.1"
     assert entries[0]["items"]
-    assert entries[1]["version"] == "1.0.1"
-    assert entries[2]["version"] == "1.0.0"
+    versions = [e["version"] for e in entries]
+    assert versions == sorted(versions, key=lambda v: tuple(map(int, v.split("."))),
+                              reverse=True)
 
 
 def test_changelog_page_redirects(auth):  # pylint: disable=redefined-outer-name

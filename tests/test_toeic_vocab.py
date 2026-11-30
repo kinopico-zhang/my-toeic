@@ -1,12 +1,30 @@
 """词汇表数据完整性: 构建管线产物对账 (词数 / 话题 / 字段 / 音频)。
 
 三层词库 (1.1.0 扩容批): Barron's 610 (带例句翻译与音频) + 通用高频 +
-进阶高频 (释义/音标/双语例句来自 english-vocabulary, 无音频走 TTS)。"""
+进阶高频 (释义/音标/双语例句来自 english-vocabulary, 无音频走 TTS)。
+1.1.1 起存储在随仓只读 vocab.sqlite (topics/words/word_topics)。"""
+import sqlite3
+from contextlib import closing
 from pathlib import Path
 
 from app.toeic import vocab
 
 STATIC = Path(vocab.__file__).resolve().parent / "static"
+
+
+def test_sqlite_store_sound():
+    """词库 SQLite 文件本体: user_version 钉版本, integrity ok, 表数 = 装载数。"""
+    assert vocab.db_path().is_file()
+    with closing(sqlite3.connect(f"{vocab.db_path().as_uri()}?mode=ro", uri=True)) as con:
+        assert con.execute("PRAGMA user_version").fetchone()[0] == 1
+        assert con.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+        n_topics = con.execute("SELECT COUNT(*) FROM topics").fetchone()[0]
+        n_words = con.execute("SELECT COUNT(*) FROM words").fetchone()[0]
+        n_links = con.execute("SELECT COUNT(*) FROM word_topics").fetchone()[0]
+    assert n_topics == len(vocab.TOPICS)
+    assert n_words == vocab.TOTAL_WORDS
+    assert n_links == sum(len(w["topics"]) for w in vocab.WORDS)
+    assert not (vocab.db_path().parent / "vocab.json").exists()   # 旧产物退役
 
 
 def test_counts_pinned():

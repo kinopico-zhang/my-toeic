@@ -1,6 +1,6 @@
 [project]
 name = "mytoeic"
-version = "1.1.0"
+version = "1.1.1"
 description = "My TOEIC — 背托业单词 (翻卡自评 / 间隔复习 / 话题词库)"
 requires-python = ">=3.13"
 

@@ -6,7 +6,8 @@
         <tflat media/audio 目录> <english-vocabulary 仓目录>
 
 产物:
-    app/toeic/vocab_data/vocab.json   三层词库 (见下) + 话题表
+    app/toeic/vocab_data/vocab.sqlite 三层词库 (topics/words/word_topics,
+                                      user_version 钉格式, 随仓只读分发)
     app/toeic/static/audio/<slug>.mp3 第一层自带发音 (第二三层走设备 TTS)
 
 三层词库 (2026-11-30 扩容批 1.1.0 起):
@@ -22,15 +23,45 @@ import csv
 import json
 import re
 import shutil
+import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from patches import AUDIO_ALIAS, MANUAL_IPA, MANUAL_ZH, TOPIC_ZH  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
-VOCAB_JSON = REPO / "app" / "toeic" / "vocab_data" / "vocab.json"
+VOCAB_DB = REPO / "app" / "toeic" / "vocab_data" / "vocab.sqlite"
+USER_VERSION = 1   # 词库文件格式版本 (vocab.py 同步认这个号)
 AUDIO_DIR = REPO / "app" / "toeic" / "static" / "audio"
+
+_SCHEMA = """
+CREATE TABLE topics (
+  id TEXT PRIMARY KEY,
+  en  TEXT NOT NULL,
+  zh  TEXT NOT NULL,
+  sort INTEGER NOT NULL UNIQUE
+);
+CREATE TABLE words (
+  id TEXT PRIMARY KEY,
+  word TEXT NOT NULL,
+  pos TEXT NOT NULL DEFAULT '',
+  phonetic TEXT NOT NULL DEFAULT '',
+  zh TEXT NOT NULL,
+  en TEXT NOT NULL DEFAULT '',
+  example TEXT NOT NULL DEFAULT '',
+  example_zh TEXT NOT NULL DEFAULT '',
+  audio TEXT NOT NULL DEFAULT '',
+  sort INTEGER NOT NULL UNIQUE
+);
+CREATE TABLE word_topics (
+  word_id TEXT NOT NULL,
+  topic_id TEXT NOT NULL,
+  PRIMARY KEY (word_id, topic_id)
+);
+CREATE INDEX ix_word_topics_topic ON word_topics(topic_id);
+"""
 
 # ECDICT 领域行里对托业有意义的保留集合 (经济/商务/贸易), 其余领域行丢弃
 KEEP_DOMAINS = {"经", "商", "贸易"}
@@ -309,18 +340,44 @@ def main() -> None:
             print("FAIL:", e)
         sys.exit(f"对账失败, 共 {len(errors)} 项")
 
-    VOCAB_JSON.parent.mkdir(parents=True, exist_ok=True)
-    VOCAB_JSON.write_text(
-        json.dumps({"topics": topics, "words": words},
-                   ensure_ascii=False, separators=(",", ":")),
-        encoding="utf-8")
+    VOCAB_DB.parent.mkdir(parents=True, exist_ok=True)
+    stale_json = VOCAB_DB.parent / "vocab.json"
+    if stale_json.exists():   # 1.1.1 前的产物退役
+        stale_json.unlink()
+    if VOCAB_DB.exists():
+        VOCAB_DB.unlink()
+    with closing(sqlite3.connect(VOCAB_DB)) as con:
+        con.executescript(_SCHEMA)
+        con.executemany(
+            "INSERT INTO topics (id, en, zh, sort) VALUES (?, ?, ?, ?)",
+            [(t["id"], t["en"], t["zh"], i) for i, t in enumerate(topics)])
+        con.executemany(
+            "INSERT INTO words (id, word, pos, phonetic, zh, en, example, "
+            "example_zh, audio, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [(w["id"], w["word"], w["pos"], w["phonetic"], w["zh"], w["en"],
+              w["example"], w["example_zh"], w["audio"], i)
+             for i, w in enumerate(words)])
+        con.executemany(
+            "INSERT INTO word_topics (word_id, topic_id) VALUES (?, ?)",
+            [(w["id"], tid) for w in words for tid in w["topics"]])
+        con.execute(f"PRAGMA user_version = {USER_VERSION}")
+        con.commit()
+        # 完整性对账: 读回来数一遍再交卷
+        n_topics = con.execute("SELECT COUNT(*) FROM topics").fetchone()[0]
+        n_words = con.execute("SELECT COUNT(*) FROM words").fetchone()[0]
+        n_links = con.execute("SELECT COUNT(*) FROM word_topics").fetchone()[0]
+        integrity = con.execute("PRAGMA integrity_check").fetchone()[0]
+    assert (n_topics, n_words, integrity) == (len(topics), len(words), "ok"), \
+        (n_topics, n_words, integrity)
+    assert n_links == sum(len(w["topics"]) for w in words)
 
     print(f"OK: {len(words)} 词 / {len(topics)} 话题 / {len(barrons)} 音频 "
-          f"({VOCAB_JSON.stat().st_size // 1024} KB)")
+          f"(sqlite {VOCAB_DB.stat().st_size // 1024} KB)")
     print(f"  第一层 Barron's 610 × 50 话题; " +
           " ".join(f"{n} {c} 词" for n, c in tier_counts.items()))
     print(f"  无例句词条 {no_ex} 个 (第二三层无例句源, 卡背略过例句区)")
-    print(f"vocab.json -> {VOCAB_JSON}")
+    print(f"vocab.sqlite -> {VOCAB_DB} (integrity {integrity}, "
+          f"user_version {USER_VERSION})")
     print(f"audio      -> {AUDIO_DIR}")
 
 

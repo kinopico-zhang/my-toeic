@@ -3,4 +3,5 @@
 # 图标与音频字节精确, 不能被换行转换碰
 *.png binary
 *.mp3 binary
+*.sqlite binary
 *.svg text eol=lf

@@ -43,7 +43,7 @@
 
 ## 词表数据
 
-词汇表随仓分发 (`app/toeic/vocab_data/vocab.json`), 运行时不依赖任何外部
+词汇表随仓分发 (`app/toeic/vocab_data/vocab.sqlite`, 只读 SQLite 单库), 运行时不依赖任何外部
 数据源。三层 (1.1.0 扩容起):
 
 | 层 | 词数 | 来源 | 例句 | 发音 |
@@ -104,7 +104,7 @@ pytest 含 e2e 冒烟 (起真 uvicorn 打真 HTTP: 登录 → 页面 → 静态 
 app/main.py            独立装配: 内嵌账号体系 + /toeic 挂载
 app/home/              共享账号层 (家族同款副本: 登录/注册/账号管理 + 中间件)
 app/toeic/             背单词本体
-  vocab.py             词汇表装载 (vocab_data/vocab.json → 索引)
+  vocab.py             词汇表装载 (vocab_data/vocab.sqlite 只读 → 索引)
   store/               进度库: engine / models / srs 纯逻辑 / queries
   webapp.py            路由: 页面 + /api (summary/session/grade/topics/words/settings)
   changelog_data/      更新日志 (家族数据/代码分离惯例)
