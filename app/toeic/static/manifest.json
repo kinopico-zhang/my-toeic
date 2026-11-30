@@ -1,0 +1,17 @@
+{
+  "name": "My TOEIC",
+  "short_name": "My TOEIC",
+  "description": "背托业单词: 翻卡自评 + 间隔复习 + 话题词库",
+  "id": "/toeic",
+  "start_url": "/toeic",
+  "scope": "/toeic",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#F6F6F6",
+  "theme_color": "#F6F6F6",
+  "icons": [
+    { "src": "/toeic/static/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/toeic/static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/toeic/static/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

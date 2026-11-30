@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<!-- 1.7.0 全应用禁缩放: maximum-scale/user-scalable 掐双击放大/点输入框的自动放大;
+     iOS 两指捏合不吃 touch-action, 由 body 后第一条脚本 no-zoom.js 拦 gesture -->
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#F6F6F6">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<!-- 状态栏样式跟亮底走 (家族同款): black-translucent = 全出血, 页面伸进
+     刘海区, 顶部让位靠 --top-clear 吃 env(safe-area-inset-top) 真值 -->
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="My TOEIC">
+<link rel="icon" type="image/png" sizes="32x32" href="/toeic/static/favicon-32.png">
+<link rel="icon" type="image/svg+xml" href="/toeic/static/favicon.svg">
+<link rel="apple-touch-icon" href="/toeic/static/apple-touch-icon.png?v=1">
+  <link rel="manifest" href="/toeic/static/manifest.json">
+  <title>My TOEIC · 背托业单词</title>
+<link rel="stylesheet" href="/toeic/static/css/toeic-page.css?v=1">
+</head>
+<body>
+<script src="/static/no-zoom.js?v=2"></script>
+
+<div class="app" id="app">
+
+  <!-- 顶栏: 学习视图是进度行, 其余视图是标题行 -->
+  <header class="top" id="top">
+    <div class="top-row" id="top-study">
+      <span class="t-progress" id="t-progress">—</span>
+      <span class="t-streak" id="t-streak" hidden>🔥 <b id="t-streak-n">0</b> 天</span>
+    </div>
+    <h1 class="t-title" id="top-title" hidden>My TOEIC</h1>
+  </header>
+
+  <main class="main" id="main">
+
+    <!-- 学习: 翻卡会话 -->
+    <section class="view" id="view-study">
+      <div class="flip-wrap" id="flip-wrap" hidden>
+        <button type="button" class="flip" id="flip" aria-label="翻面看释义">
+          <span class="face front" id="card-front">
+            <span class="c-topic" id="c-topic"></span>
+            <span class="c-word" id="c-word"></span>
+            <span class="c-phon" id="c-phon"></span>
+            <span class="c-audio-slot" aria-hidden="true"></span>
+          </span>
+          <span class="face back" id="card-back">
+            <span class="c-word-sm" id="c-word-sm"></span>
+            <span class="c-zh" id="c-zh"></span>
+            <span class="c-example" id="c-example"></span>
+            <span class="c-example-zh" id="c-example-zh"></span>
+          </span>
+        </button>
+        <button type="button" class="c-audio" id="c-audio" aria-label="播放发音">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5 6 9H3v6h3l5 4V5z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/></g></svg>
+        </button>
+      </div>
+      <div class="done" id="done" hidden>
+        <div class="done-check" aria-hidden="true"><svg viewBox="0 0 24 24" width="34" height="34"><path d="M5 13l4 4L19 7" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
+        <div class="done-title">今天的卡都过完了</div>
+        <div class="done-sub" id="done-sub"></div>
+        <button type="button" class="done-go" id="done-go">去词库逛逛</button>
+      </div>
+      <div class="grade-row" id="grade-row" hidden>
+        <button type="button" class="grade no" id="grade-no">不认识</button>
+        <button type="button" class="grade yes" id="grade-yes">认识</button>
+      </div>
+    </section>
+
+    <!-- 词库: 话题列表 -->
+    <section class="view" id="view-topics" hidden>
+      <div class="topic-list" id="topic-list"></div>
+    </section>
+
+    <!-- 话题详情: 词表 -->
+    <section class="view" id="view-topic-detail" hidden>
+      <div class="td-head">
+        <button type="button" class="td-back" id="td-back" aria-label="返回话题列表">
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        </button>
+        <div class="td-name" id="td-name"></div>
+      </div>
+      <div class="word-list" id="word-list"></div>
+    </section>
+
+    <!-- 我的: 进度与设置 -->
+    <section class="view" id="view-me" hidden>
+      <div class="me-cards" id="me-cards"></div>
+      <section class="me-card">
+        <h2>学习节奏</h2>
+        <div class="set-row">
+          <span class="set-label">每天新词</span>
+          <div class="stepper">
+            <button type="button" id="set-minus" aria-label="减少">−</button>
+            <b id="set-value">10</b>
+            <button type="button" id="set-plus" aria-label="增加">+</button>
+          </div>
+        </div>
+        <p class="me-hint">改动从下一次组队生效; 当日已发的新词不变。</p>
+      </section>
+      <section class="me-card" id="me-changelog">
+        <h2>更新日志</h2>
+        <div id="changelog-body"></div>
+      </section>
+      <button type="button" class="me-logout" id="me-logout">退出登录</button>
+    </section>
+
+  </main>
+
+  <!-- 底部 tab -->
+  <nav class="tabbar" id="tabbar">
+    <button type="button" class="tab" data-view="study" id="tab-study">学习</button>
+    <button type="button" class="tab" data-view="topics" id="tab-topics">词库</button>
+    <button type="button" class="tab" data-view="me" id="tab-me">我的</button>
+  </nav>
+
+</div>
+
+<script src="/toeic/static/toeic-cards.js?v=1"></script>
+<script src="/toeic/static/toeic-state.js?v=1"></script>
+<script src="/toeic/static/toeic-study.js?v=1"></script>
+<script src="/toeic/static/toeic-topics.js?v=1"></script>
+<script src="/toeic/static/toeic-me.js?v=1"></script>
+<script src="/toeic/static/toeic-boot.js?v=1"></script>
+</body>
+</html>

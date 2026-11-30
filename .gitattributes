@@ -1,0 +1,6 @@
+# 跨平台检出一致 (与家族仓同款钉 LF)
+* text=auto eol=lf
+# 图标与音频字节精确, 不能被换行转换碰
+*.png binary
+*.mp3 binary
+*.svg text eol=lf
