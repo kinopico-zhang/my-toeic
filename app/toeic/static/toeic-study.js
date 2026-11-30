@@ -25,7 +25,7 @@ function renderStudy() {
   $("#t-progress").textContent = `第 ${state.idx + 1} / ${deck.length} 张`
     + (total !== deck.length ? ` (今日 ${total} 张)` : "");
   const topicZh = topicNameOf(card);
-  $("#c-topic").textContent = topicZh;
+  $("#c-topic").textContent = topicZh ? `话题 · ${topicZh}` : "";
   $("#c-topic").hidden = !topicZh;
   $("#c-word").textContent = card.word;
   $("#c-phon").textContent = card.phonetic || "";

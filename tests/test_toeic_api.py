@@ -108,12 +108,13 @@ def test_settings_roundtrip(auth):  # pylint: disable=redefined-outer-name
 
 
 def test_changelog_api(auth):  # pylint: disable=redefined-outer-name
-    """更新日志: 1.0.0 一版, 新→老。"""
+    """更新日志: 新→老 (顶上是最新批)。"""
     r = auth.get("/toeic/changelog/api/entries")
     assert r.status_code == 200
     entries = r.json()
-    assert entries[0]["version"] == "1.0.0"
+    assert entries[0]["version"] == "1.0.1"
     assert entries[0]["items"]
+    assert entries[1]["version"] == "1.0.0"
 
 
 def test_changelog_page_redirects(auth):  # pylint: disable=redefined-outer-name

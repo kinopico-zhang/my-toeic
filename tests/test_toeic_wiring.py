@@ -55,7 +55,7 @@ def test_script_order():
     assert order == [
         "/toeic/static/toeic-cards.js?v=1",
         "/toeic/static/toeic-state.js?v=1",
-        "/toeic/static/toeic-study.js?v=1",
+        "/toeic/static/toeic-study.js?v=2",
         "/toeic/static/toeic-topics.js?v=1",
         "/toeic/static/toeic-me.js?v=1",
         "/toeic/static/toeic-boot.js?v=1",
