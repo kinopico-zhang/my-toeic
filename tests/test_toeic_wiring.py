@@ -55,7 +55,7 @@ def test_script_order():
     assert order == [
         "/toeic/static/toeic-cards.js?v=1",
         "/toeic/static/toeic-state.js?v=1",
-        "/toeic/static/toeic-study.js?v=2",
+        "/toeic/static/toeic-study.js?v=3",
         "/toeic/static/toeic-topics.js?v=1",
         "/toeic/static/toeic-me.js?v=1",
         "/toeic/static/toeic-boot.js?v=1",
@@ -63,7 +63,7 @@ def test_script_order():
 
 
 def test_audio_dir_flat():
-    """音频目录扁平: 文件名 = 词条 slug (路由直拼, 不做路径换算)。"""
+    """音频目录扁平: 文件 = 声称带音频的词 (第一层; 第二三层走 TTS)。"""
     files = {p.name for p in (STATIC / "audio").glob("*.mp3")}
-    slugs = {w["audio"] for w in vocab.WORDS}
+    slugs = {w["audio"] for w in vocab.WORDS if w["audio"]}
     assert files == slugs

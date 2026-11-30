@@ -37,8 +37,11 @@ function renderStudy() {
     span.textContent = line;
     zhBox.appendChild(span);
   }
-  $("#c-example").innerHTML = highlightExample(card.example, card.word);
+  $("#c-example").innerHTML =
+    card.example ? highlightExample(card.example, card.word) : "";
+  $("#c-example").hidden = !card.example;
   $("#c-example-zh").textContent = card.example_zh || "";
+  $("#c-example-zh").hidden = !card.example_zh;
 }
 
 // 话题中文名 (卡正面右上角小标): 取词所属第一个话题
@@ -97,17 +100,27 @@ function bindStudy() {
   $("#c-audio").addEventListener("click", () => {
     const card = state.deck[state.idx];
     if (!card) { return; }
-    playAudio(card.audio);
+    playAudio(card);
   });
   $("#done-go").addEventListener("click", () => {
     document.querySelector('[data-view="topics"]').click();
   });
 }
 
-// 播发音: 每次新起一个 Audio (连点不叠音); iOS 首次需在手势内起播
-function playAudio(file) {
-  try {
-    const audio = new Audio(`/toeic/static/audio/${file}`);
-    audio.play().catch(() => { /* 自动播放策略拦了就算了, 点卡再试 */ });
-  } catch (err) { /* 音频起不来不影响背卡 */ }
+// 播发音: 第一层词条放随仓 mp3 (每次新起不叠音, iOS 首次须在手势内起播);
+// 第二三层无音频源, 落到设备 TTS 朗读 (无 speechSynthesis 就静默)
+function playAudio(card) {
+  if (card.audio) {
+    try {
+      const audio = new Audio(`/toeic/static/audio/${card.audio}`);
+      audio.play().catch(() => { /* 自动播放策略拦了就算了 */ });
+    } catch (err) { /* 音频起不来不影响背卡 */ }
+    return;
+  }
+  if (!("speechSynthesis" in window)) { return; }
+  const utter = new SpeechSynthesisUtterance(card.word);
+  utter.lang = "en-US";
+  utter.rate = 0.9;
+  speechSynthesis.cancel();
+  speechSynthesis.speak(utter);
 }

@@ -35,19 +35,26 @@
   中文释义和例句 (例句里目标词高亮, 附整句中文翻译); 自评「认识 / 不认识」
 - 📦 **间隔复习** — Leitner 记忆盒子 (1/2/4/7/15/30 天): 认识升盒, 不认识
   回生词盒本回合稍后再见; 进度存服务端, 换设备清缓存都不丢
-- 🗂 **话题词库** — 610 个核心词 (Barron's 600 Essential Words 口径) 按
-  50 个商务话题成块背 (会计、银行、合同、货运…), 每话题进度一目了然
+- 🗂 **话题词库** — 4885 词分三层: Barron's 商务核心 610 词 × 50 个
+  商务话题 (会计、银行、合同、货运…) + 通用高频 2856 词 + 进阶高频
+  1419 词 (按 COCA 词频 50 词一组), 每组进度一目了然
 - 🌅 **每日节奏** — 每天默认 10 个新词按话题顺序发, 到期复习优先;
   连续学习天数打卡, 每日新词量可调 (1-50)
 
 ## 词表数据
 
 词汇表随仓分发 (`app/toeic/vocab_data/vocab.json`), 运行时不依赖任何外部
-数据源。构建管线在 `scripts/` (离线一次性, 不参与服务): 词表与例句来自
-[toeic-600-words-dataset](https://github.com/tranngocminhhieu/toeic-600-words-dataset)
-(Barron's 口径, 50 话题), 中文释义交叉
-[ECDICT](https://github.com/skywind3000/ECDICT) (MIT), 例句中文翻译人工
-译好入库; 615 个发音 mp3 (5.2MB) 一并随仓自包含。
+数据源。三层 (1.1.0 扩容起):
+
+| 层 | 词数 | 来源 | 例句 | 发音 |
+|---|---|---|---|---|
+| Barron's 商务核心 | 610 × 50 话题 | [toeic-600-words-dataset](https://github.com/tranngocminhhieu/toeic-600-words-dataset) | 610 句整句人工翻译 | 随仓 mp3 |
+| 通用高频 (四级口径) | 2856 | [english-vocabulary](https://github.com/zhenghaoyang24/english-vocabulary) | 热度最高双语例句 (89%) | 设备 TTS |
+| 进阶高频 (托福口径) | 1419 | 同上 (与通用层去重后) | 同上 | 设备 TTS |
+
+中文释义交叉 [ECDICT](https://github.com/skywind3000/ECDICT) (MIT);
+通用/进阶层按 COCA 词频排序 (高频先背)。构建管线在 `scripts/`
+(离线一次性, 不参与服务)。
 
 ## 快速开始
 

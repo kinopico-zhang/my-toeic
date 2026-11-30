@@ -1,13 +1,22 @@
-"""离线数据管线: toeic-600 数据集 + ECDICT + 人工补丁 → vocab.json + 音频。
+"""离线数据管线: toeic-600 数据集 + english-vocabulary + ECDICT + 人工补丁
+→ vocab.json + 音频。
 
 用法 (源文件不在仓内, 以参数传入):
-    python3 scripts/build_vocab.py <toeic_600_words.csv> <ecdict.csv> <media/audio 目录>
+    python3 scripts/build_vocab.py <toeic_600_words.csv> <ecdict.csv> \
+        <tflat media/audio 目录> <english-vocabulary 仓目录>
 
 产物:
-    app/toeic/vocab_data/vocab.json   610 词 × 50 话题 (含中文释义/音标/例句/例句翻译)
-    app/toeic/static/audio/<slug>.mp3 扁平化音频 (源文件按话题分目录, 名字有 tflat 后缀)
+    app/toeic/vocab_data/vocab.json   三层词库 (见下) + 话题表
+    app/toeic/static/audio/<slug>.mp3 第一层自带发音 (第二三层走设备 TTS)
 
-清洗规则见 README 与 patches.py; 断言全过才算构建成功。
+三层词库 (2026-11-30 扩容批 1.1.0 起):
+    1. Barron's 商务核心 610 词 × 50 话题 (原 1.0.0 口径, 例句翻译人工译)
+    2. 通用高频 = english-vocabulary「四级词汇乱序便携版」去重后,
+       按 ECDICT COCA 词频升序 (高频先背), 50 词一组伪话题「通用高频 NN」
+    3. 进阶高频 = 同仓「托福高频词汇精讲」同口径, 伪话题「进阶高频 NN」
+
+第二三层的释义/音标/双语例句全部来自 english-vocabulary (zhenghaoyang24,
+词频排序用 ECDICT 的 COCA frq 交叉)。清洗规则与断言见各函数; 全过才算成。
 """
 import csv
 import json
@@ -26,10 +35,16 @@ AUDIO_DIR = REPO / "app" / "toeic" / "static" / "audio"
 # ECDICT 领域行里对托业有意义的保留集合 (经济/商务/贸易), 其余领域行丢弃
 KEEP_DOMAINS = {"经", "商", "贸易"}
 
+# 第二三层的组大小 (伪话题 = 组; 50 词一组, 每组背 5 天)
+GROUP_SIZE = 50
+# 词性前缀 (english-vocabulary 释义形如 "adj.真诚的,...")
+_POS_RE = re.compile(r"^(abbr|adj|adv|art|aux|conj|int|n|num|prep|pron|v|vi|vt)\.\s*")
+
 
 def _slug(text: str) -> str:
-    """词条 slug: 小写, 空格/连字符 → 下划线 (与音频文件名同口径)。"""
-    return text.strip().lower().replace(" ", "_").replace("-", "_")
+    """词条 slug: 小写, 空格/连字符 → 下划线, 去撇号 (与音频文件名同口径)。"""
+    return (text.strip().lower().replace("'", "").replace(" ", "_")
+            .replace("-", "_"))
 
 
 def _topic_id(name: str) -> str:
@@ -46,10 +61,17 @@ def _clean_phonetic(raw: str) -> str:
     return "/" + text.replace("ә", "ə").replace("'", "ˈ") + "/"
 
 
-def _clean_translation(raw: str) -> str:
-    """ECDICT 中文释义按行清洗: 丢 [网络] 行与无关领域行, 最多留 4 行。
+def _clean_ev_phonetic(raw: str) -> str:
+    """english-vocabulary 音标 (多为真 IPA): 冒号长音符归一 (mu:d → muːd),
+    'None' 清空, 统一包 / /。"""
+    text = str(raw).strip().strip("/").strip()
+    if not text or text == "None":
+        return ""
+    return "/" + text.replace(":", "ː") + "/"
 
-    ECDICT 的换行是字面 "\\n" 转义 (不是真换行), 先还原再按行拆。"""
+
+def _clean_translation(raw: str) -> str:
+    """ECDICT 中文释义按行清洗: 丢 [网络] 行与无关领域行, 最多留 4 行。"""
     kept = []
     for line in raw.replace("\\n", "\n").split("\n"):
         line = line.strip()
@@ -68,28 +90,101 @@ def _clean_translation(raw: str) -> str:
 
 
 def load_ecdict(ecdict_csv: str) -> dict[str, dict]:
-    """ECDICT → {word小写: {phonetic, translation}} (首现优先)。"""
+    """ECDICT → {word小写: {phonetic, translation, frq}} (首现优先)。
+
+    frq = COCA 词频序号 (越小越常用), 第二三层的组内排序键。"""
     index: dict[str, dict] = {}
     with open(ecdict_csv, encoding="utf-8", newline="") as f:
         for row in csv.DictReader(f):
             word = row["word"].strip().lower()
             if word and word not in index:
+                try:
+                    frq = int(row["frq"]) if row["frq"] else 0
+                except ValueError:
+                    frq = 0
                 index[word] = {
                     "phonetic": row["phonetic"] or "",
                     "translation": row["translation"] or "",
+                    "frq": frq,
                 }
     return index
 
 
+def _load_ev(ev_dir: Path) -> tuple[dict[str, dict], dict[str, dict]]:
+    """english-vocabulary → (词表 {wordid: 词条}, 例句 {wordid: 最优例句})。
+
+    最优例句 = heat 最高的双语例句 (无 cn 的不算)。"""
+    voc = {str(v["wordid"]): v for v in json.loads(
+        (ev_dir / "tb_vocabulary.json").read_text(encoding="utf-8"))}
+    best: dict[str, dict] = {}
+    for e in json.loads((ev_dir / "tb_voc_examples.json").read_text(encoding="utf-8")):
+        wid = str(e["wordid"])
+        if not e.get("cn") or not e.get("en"):
+            continue
+        try:
+            heat = int(e.get("heat") or 0)
+        except (TypeError, ValueError):
+            heat = 0
+        if wid not in best or heat > best[wid]["heat"]:
+            best[wid] = {"en": e["en"].strip(), "cn": e["cn"].strip(), "heat": heat}
+    return voc, best
+
+
+def _ev_entry(spelling: str, phonetic: str, paraphrase: str,
+              example: dict | None) -> dict:
+    """english-vocabulary 词条 → vocab.json 词条 (pos 从释义前缀抽, 音频空)。"""
+    pos_match = _POS_RE.match(paraphrase)
+    pos = f"{pos_match.group(1)}." if pos_match else ""
+    zh = paraphrase[pos_match.end():] if pos_match else paraphrase
+    return {
+        "id": _slug(spelling),
+        "word": spelling.strip(),
+        "pos": pos,
+        "phonetic": _clean_ev_phonetic(phonetic),
+        "zh": zh.strip(),
+        "en": "",
+        "example": example["en"] if example else "",
+        "example_zh": example["cn"] if example else "",
+        "topics": [],
+        "audio": "",
+    }
+
+
+def _tier2_words(ev_dir: Path, ecdict: dict[str, dict], covered: set[str],
+                 book_id: int) -> list[dict]:
+    """english-vocabulary 一本书 → 去重词条列表, 按 COCA 词频升序。"""
+    voc, best = _load_ev(ev_dir)
+    vb = json.loads((ev_dir / "tb_voc_book.json").read_text(encoding="utf-8"))
+    out = []
+    for link in vb:
+        if link["bookid"] != book_id:
+            continue
+        v = voc.get(str(link["wordid"]))
+        if v is None:
+            continue
+        spelling = str(v["spelling"]).strip()
+        sid = _slug(spelling)
+        if not sid or sid in covered:
+            continue
+        covered.add(sid)
+        out.append(_ev_entry(spelling, v["UKphonetic"], str(v["paraphrase"]),
+                             best.get(str(link["wordid"]))))
+    out.sort(key=lambda w: (ecdict.get(w["word"].lower(), {}).get("frq") or 99999,
+                            w["word"].lower()))
+    return out
+
+
 def main() -> None:
-    if len(sys.argv) != 4:
-        sys.exit("用法: build_vocab.py <toeic_600_words.csv> <ecdict.csv> <audio 目录>")
-    toeic_csv, ecdict_csv, audio_root = sys.argv[1], sys.argv[2], Path(sys.argv[3])
+    if len(sys.argv) != 5:
+        sys.exit("用法: build_vocab.py <toeic csv> <ecdict csv> <audio 目录> "
+                 "<english-vocabulary 目录>")
+    toeic_csv, ecdict_csv = sys.argv[1], sys.argv[2]
+    audio_root, ev_dir = Path(sys.argv[3]), Path(sys.argv[4])
     with open(toeic_csv, encoding="utf-8-sig", newline="") as f:
         rows = list(csv.DictReader(f))
     ecdict = load_ecdict(ecdict_csv)
 
-    # ---- 话题表 (按 CSV 首现顺序 = 教材顺序) ----
+    # ---- 第一层: Barron's 话题表 + 词条表 (首现为准, 重复词合并话题) ----
     topics, topic_order = [], {}
     for row in rows:
         name = row["topic"]
@@ -100,11 +195,12 @@ def main() -> None:
                 "zh": TOPIC_ZH.get(name, name), "order": len(topics),
             })
 
-    # ---- 词条表 (首现为准, 重复词合并话题) ----
     words, seen = [], {}
+    covered: set[str] = set()
     for row in rows:
         raw = row["english"].strip()
         sid = _slug(raw)
+        covered.add(sid)
         entry = seen.get(sid)
         if entry is None:
             hit = ecdict.get(raw.lower(), {})
@@ -129,13 +225,30 @@ def main() -> None:
         if tid not in entry["topics"]:
             entry["topics"].append(tid)
 
-    # ---- 例句中文翻译 (人工译表) ----
+    # ---- 第一层例句中文翻译 (人工译表) ----
     example_zh = json.loads(
         (Path(__file__).resolve().parent / "example_zh.json").read_text(encoding="utf-8"))
     for entry in words:
         entry["example_zh"] = example_zh.get(entry["id"], "")
 
-    # ---- 音频扁平化拷贝 (按行走: 首现行的话题目录优先, 重复词取首现那份) ----
+    # ---- 第二三层: 通用高频 (四级书) / 进阶高频 (托福书), 50 词一组伪话题 ----
+    tier_specs = ((1, "通用高频", "Core"), (5, "进阶高频", "TOEFL"))
+    tier_counts = {}
+    for book_id, zh_name, en_name in tier_specs:
+        tier = _tier2_words(ev_dir, ecdict, covered, book_id)
+        tier_counts[zh_name] = len(tier)
+        for i in range(0, len(tier), GROUP_SIZE):
+            group = tier[i:i + GROUP_SIZE]
+            num = i // GROUP_SIZE + 1
+            tid = f"{en_name.lower()}-{num:02d}"
+            topics.append({"id": tid, "en": f"{en_name} {num:02d}",
+                           "zh": f"{zh_name} {num:02d}", "order": len(topics)})
+            for entry in group:
+                entry["topics"] = [tid]
+                words.append(entry)
+                seen[entry["id"]] = entry
+
+    # ---- 第一层音频扁平化拷贝 (按行走: 首现行的话题目录优先) ----
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
     for stale in AUDIO_DIR.glob("*.mp3"):
         stale.unlink()
@@ -166,27 +279,28 @@ def main() -> None:
 
     # ---- 断言对账 ----
     errors = []
-    if len(words) != 610:
-        errors.append(f"词数 {len(words)} != 610")
-    if len(topics) != 50:
-        errors.append(f"话题数 {len(topics)} != 50")
+    barrons = [w for w in words if w["audio"]]
+    if len(barrons) != 610:
+        errors.append(f"第一层词数 {len(barrons)} != 610")
+    if len(topics) != 50 + sum(
+            -(-tier_counts[n] // GROUP_SIZE) for _, n in ((1, "通用高频"), (5, "进阶高频"))):
+        errors.append(f"话题数 {len(topics)} 与词数不符")
     if len({t["id"] for t in topics}) != len(topics):
         errors.append("话题 id 撞车")
+    if len({w["id"] for w in words}) != len(words):
+        errors.append("词条 id 撞车")
     for entry in words:
         if not entry["zh"]:
             errors.append(f"无中文释义: {entry['word']}")
-        if not entry["example_zh"]:
-            errors.append(f"无例句翻译: {entry['word']}")
-        if not entry["example"] or not entry["pos"]:
-            errors.append(f"字段缺失: {entry['word']}")
+        if entry["audio"] and not entry["example_zh"]:
+            errors.append(f"第一层无例句翻译: {entry['word']}")
         if not entry["topics"]:
             errors.append(f"无话题: {entry['word']}")
-        if not (AUDIO_DIR / entry["audio"]).exists():
+        if entry["audio"] and not (AUDIO_DIR / entry["audio"]).exists():
             errors.append(f"无音频: {entry['word']}")
-        if entry["id"] not in example_zh:
-            errors.append(f"译文表缺: {entry['id']}")
-    if len(list(AUDIO_DIR.glob("*.mp3"))) != len(words):
-        errors.append("音频文件数与词数不一致")
+    no_ex = sum(1 for w in words if not w["example"])
+    if len(list(AUDIO_DIR.glob("*.mp3"))) != len(barrons):
+        errors.append("音频文件数与第一层词数不一致")
     for name in TOPIC_ZH:
         if name not in topic_order:
             errors.append(f"话题译表多余: {name}")
@@ -201,11 +315,11 @@ def main() -> None:
                    ensure_ascii=False, separators=(",", ":")),
         encoding="utf-8")
 
-    used_alias = sum(1 for e in words if e["word"] in AUDIO_ALIAS)
-    no_phonetic = sum(1 for e in words if not e["phonetic"])
-    print(f"OK: {len(words)} 词 / {len(topics)} 话题 / {len(audio_sources)} 音频 "
-          f"({VOCAB_JSON.stat().st_size // 1024} KB, 别名 {used_alias} 条, "
-          f"无音标 {no_phonetic} 条)")
+    print(f"OK: {len(words)} 词 / {len(topics)} 话题 / {len(barrons)} 音频 "
+          f"({VOCAB_JSON.stat().st_size // 1024} KB)")
+    print(f"  第一层 Barron's 610 × 50 话题; " +
+          " ".join(f"{n} {c} 词" for n, c in tier_counts.items()))
+    print(f"  无例句词条 {no_ex} 个 (第二三层无例句源, 卡背略过例句区)")
     print(f"vocab.json -> {VOCAB_JSON}")
     print(f"audio      -> {AUDIO_DIR}")
 

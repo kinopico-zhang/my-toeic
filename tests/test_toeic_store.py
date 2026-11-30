@@ -4,9 +4,9 @@ from app.toeic import vocab
 
 
 def test_summary_zero_state(usersdb, toedb):  # pylint: disable=unused-argument
-    """零状态: 610 词全生, 到期 0, 余量 = 配额。"""
+    """零状态: 全词未学, 到期 0, 余量 = 配额。"""
     s = store.queries.summary(toedb, "u1")
-    assert s.total == 610
+    assert s.total == vocab.TOTAL_WORDS
     assert s.studied == 0 == s.learned == s.mastered == s.due
     assert s.new_remaining == 10
     assert s.streak == 0
@@ -71,7 +71,7 @@ def test_mastered_word_still_scheduled(usersdb, toedb):  # pylint: disable=unuse
 def test_topic_progress(usersdb, toedb):  # pylint: disable=unused-argument
     """话题进度: 判一个词, 首话题 studied+1。"""
     topics = store.queries.topic_progress(toedb, "u1")
-    assert len(topics) == 50
+    assert len(topics) == len(vocab.TOPICS)
     first = topics[0]
     assert first.total >= 10 and first.studied == 0
     store.queries.grade(toedb, "u1", vocab.WORDS[0]["id"], True)

@@ -1,4 +1,5 @@
 """API 层测试: 鉴权门 / 会话 / 判分 / 话题 / 设置 / 更新日志 / 页面与静态。"""
+from app.toeic import vocab
 
 
 def test_app_page_requires_login(client):
@@ -49,7 +50,7 @@ def test_summary_after_login(auth):  # pylint: disable=redefined-outer-name
     r = auth.get("/toeic/api/summary")
     assert r.status_code == 200
     data = r.json()
-    assert data["total"] == 610
+    assert data["total"] == vocab.TOTAL_WORDS
     assert data["new_per_day"] == 10
 
 
@@ -86,7 +87,7 @@ def test_topics_and_words(auth):  # pylint: disable=redefined-outer-name
     r = auth.get("/toeic/api/topics")
     assert r.status_code == 200
     topics = r.json()
-    assert len(topics) == 50
+    assert len(topics) == len(vocab.TOPICS)
     first = topics[0]
     assert first["total"] >= 10
     r = auth.get("/toeic/api/words", params={"topic": first["id"]})
@@ -112,9 +113,10 @@ def test_changelog_api(auth):  # pylint: disable=redefined-outer-name
     r = auth.get("/toeic/changelog/api/entries")
     assert r.status_code == 200
     entries = r.json()
-    assert entries[0]["version"] == "1.0.1"
+    assert entries[0]["version"] == "1.1.0"
     assert entries[0]["items"]
-    assert entries[1]["version"] == "1.0.0"
+    assert entries[1]["version"] == "1.0.1"
+    assert entries[2]["version"] == "1.0.0"
 
 
 def test_changelog_page_redirects(auth):  # pylint: disable=redefined-outer-name
